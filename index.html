@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Memories created with your beloved </title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Parisienne&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400..700&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+</head>
+
+<body>
+  <audio id="backgroundMusic" loop preload="auto" controls>
+    <source src="assets/Eastside.mp3" type="audio/mpeg">
+  </audio>
+  <div class="background"></div>
+
+  <div class="viewport">
+    <div class="fixed-content-wrapper" id="contentWrapper">
+      <h1 class="section__header"><span>Smile. Laugh. Relive.</span><br><span>Remember.</span></h1>
+      <p class="section__text">Lets celebrate the memories we made, the stories we've shared and the love we've given
+      </p><br><br><br>
+      <br>
+      <br>
+      <button id="autoscrollButton" type="button" aria-label="Start autoscroll" title="Start autoscroll">▶ Start autoscroll</button>
+    </div>
+
+    <div class="boxWrapper" id="boxWrapper"></div>
+  </div>
+
+  <button id="floatingAutoscrollButton" type="button" aria-label="Start autoscroll" title="Start autoscroll" style="display: none;"><span aria-hidden="true">▶</span></button>
+  <div class="indicator" id="indicator">SCROLL: 0%</div>
+  <div class="scroll-track"></div>
+
+  <script src="shift.js"></script>
+  <script src="script.js"></script>
+</body>
+
+</html>
