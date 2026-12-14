@@ -18,26 +18,37 @@ let autoScrollSpeedMultiplier = 1;
 let feelMyLoveTriggerTime = null;
 let bestPartTriggerTime = null;
 let musicPausedByFloatingButton = false;
+let transitionTarget = null;
+let transitionToken = 0;
+const initialMusicSrc = a.querySelector("source")?.getAttribute("src") || "assets/Eastside.mp3";
+let usingFallbackSrcOnPrimary = false;
 const feelMyLove = new Audio("assets/Feel_My_Love.mp3");
 const bestPart = new Audio("assets/Best_Part_a_Visual.mp3");
+const TRACK_START_TIMES = new Map([[bestPart, 21]]);
 [feelMyLove, bestPart].forEach((track) => {
   track.loop = true;
   track.preload = "auto";
 });
 let activeMusic = a;
+let currentTrack = a;
 
-window.addEventListener("click", (event) => {
+function activateMusic(event) {
   if (event.target.closest("#floatingAutoscrollButton")) return;
-  if (!a.paused || !feelMyLove.paused || !bestPart.paused) return;
+  if (!activeMusic.paused) return;
 
   if (!musicSequenceStarted) {
     musicSequenceStarted = true;
     a.currentTime = 0;
   }
 
-  activeMusic.play().catch(() => { });
+  activeMusic.play().catch(() => {
+    musicSequenceStarted = false;
+  });
   musicPausedByFloatingButton = false;
-}, { capture: true });
+}
+
+window.addEventListener("pointerdown", activateMusic, { capture: true });
+window.addEventListener("click", activateMusic, { capture: true });
 
 function updateFloatingAutoscrollButton() {
   const isVisible = window.scrollY > 20;
@@ -104,7 +115,9 @@ floatingAutoscrollButton.addEventListener("click", (event) => {
 
   if (autoScrollStarted) {
     stopAutoScroll();
-    a.pause();
+    transitionToken++;
+    transitionTarget = null;
+    gsap.killTweensOf([a, feelMyLove, bestPart]);
     a.pause();
     feelMyLove.pause();
     bestPart.pause();
@@ -178,22 +191,84 @@ async function preloadImages(batches, limit = Infinity) {
   }
 }
 
+function applyStartTime(audioEl, startTime, token) {
+  const seek = () => {
+    if (token !== transitionToken) return;
+    try {
+      audioEl.currentTime = startTime;
+    } catch {}
+  };
+
+  if (audioEl.readyState >= 1) {
+    seek();
+  } else if (startTime > 0) {
+    audioEl.addEventListener("loadedmetadata", seek, { once: true });
+  }
+}
+
 function fadeToMusic(track) {
-  if (activeMusic === track) return;
+  if (currentTrack === track || transitionTarget === track) return;
 
   const previousMusic = activeMusic;
-  track.currentTime = 0;
+  const myToken = ++transitionToken;
+  const startTime = TRACK_START_TIMES.get(track) ?? 0;
+  transitionTarget = track;
+
+  if (track === a && usingFallbackSrcOnPrimary) {
+    a.src = initialMusicSrc;
+    a.load();
+    usingFallbackSrcOnPrimary = false;
+  }
+
+  applyStartTime(track, startTime, myToken);
   track.volume = 0;
   track.play()
     .then(() => {
+      if (myToken !== transitionToken || musicPausedByFloatingButton) {
+        track.pause();
+        track.volume = 1;
+        return;
+      }
+      transitionTarget = null;
+      currentTrack = track;
       activeMusic = track;
-      gsap.to(previousMusic, { volume: 0, duration: 2, onComplete: () => previousMusic.pause() });
+      if (previousMusic !== track) {
+        gsap.killTweensOf(previousMusic);
+        previousMusic.pause();
+        previousMusic.volume = 1;
+      }
+      gsap.killTweensOf(track);
       gsap.to(track, {
         volume: 1,
         duration: 2
       });
     })
-    .catch(() => { });
+    .catch(() => {
+      if (myToken !== transitionToken || musicPausedByFloatingButton) {
+        return;
+      }
+      transitionTarget = null;
+      if (track === a) {
+        return;
+      }
+      // Reuse the already-unlocked audio element if the browser rejects
+      // playback from the separate transition audio element.
+      gsap.killTweensOf(previousMusic);
+      if (previousMusic !== a) {
+        previousMusic.pause();
+        previousMusic.volume = 1;
+      }
+      a.src = track.src;
+      a.loop = true;
+      a.volume = 1;
+      a.load();
+      applyStartTime(a, startTime, myToken);
+      usingFallbackSrcOnPrimary = true;
+      currentTrack = track;
+      activeMusic = a;
+      a.play()
+        .catch(() => {});
+    });
 }
 
 const password = prompt("Enter Password");
@@ -341,13 +416,14 @@ fetch("encrypt.json")
     gsap.ticker.add(() => {
       current += 0.08 * (target - current);
       tl.progress(current);
-      if (musicSequenceStarted && !activeMusic.paused) {
-        if (feelMyLoveProgress !== null && current >= feelMyLoveProgress) {
-          fadeToMusic(feelMyLove);
-        }
+      if (musicSequenceStarted && !musicPausedByFloatingButton) {
+        let desiredTrack = a;
         if (bestPartProgress !== null && current >= bestPartProgress) {
-          fadeToMusic(bestPart);
+          desiredTrack = bestPart;
+        } else if (feelMyLoveProgress !== null && current >= feelMyLoveProgress) {
+          desiredTrack = feelMyLove;
         }
+        fadeToMusic(desiredTrack);
       }
       indicator.textContent = `SCROLL: ${Math.round(current * 100)}%`;
     });
