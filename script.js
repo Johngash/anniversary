@@ -18,6 +18,7 @@ let autoScrollSpeedMultiplier = 1;
 let feelMyLoveTriggerTime = null;
 let bestPartTriggerTime = null;
 let musicPausedByFloatingButton = false;
+let musicStoppedAtEnd = false;
 let transitionTarget = null;
 let transitionToken = 0;
 const initialMusicSrc = a.querySelector("source")?.getAttribute("src") || "assets/Eastside.mp3";
@@ -34,7 +35,7 @@ let currentTrack = a;
 
 function activateMusic(event) {
   if (event.target.closest("#floatingAutoscrollButton")) return;
-  if (!activeMusic.paused) return;
+  if (musicStoppedAtEnd || !activeMusic.paused) return;
 
   if (!musicSequenceStarted) {
     musicSequenceStarted = true;
@@ -115,25 +116,22 @@ floatingAutoscrollButton.addEventListener("click", (event) => {
 
   if (autoScrollStarted) {
     stopAutoScroll();
-    transitionToken++;
-    transitionTarget = null;
-    gsap.killTweensOf([a, feelMyLove, bestPart]);
-    a.pause();
-    feelMyLove.pause();
-    bestPart.pause();
+    stopMusic({ fade: false, resetTrack: false });
     musicPausedByFloatingButton = true;
     return;
   }
 
-  if (musicPausedByFloatingButton) {
-    activeMusic.play().catch(() => { });
-    musicPausedByFloatingButton = false;
-  } else if (!musicSequenceStarted) {
-    musicSequenceStarted = true;
-    a.currentTime = 0;
-    a.play().catch(() => { });
-  } else if (a.paused && feelMyLove.paused && bestPart.paused) {
-    activeMusic.play().catch(() => { });
+  if (!musicStoppedAtEnd) {
+    if (musicPausedByFloatingButton) {
+      activeMusic.play().catch(() => { });
+      musicPausedByFloatingButton = false;
+    } else if (!musicSequenceStarted) {
+      musicSequenceStarted = true;
+      a.currentTime = 0;
+      a.play().catch(() => { });
+    } else if (a.paused && feelMyLove.paused && bestPart.paused) {
+      activeMusic.play().catch(() => { });
+    }
   }
 
   startAutoScroll();
@@ -191,6 +189,41 @@ async function preloadImages(batches, limit = Infinity) {
   }
 }
 
+function stopMusic({ fade = false, resetTrack = false } = {}) {
+  const myToken = ++transitionToken;
+  transitionTarget = null;
+  if (resetTrack) {
+    currentTrack = null;
+  }
+
+  const tracks = [a, feelMyLove, bestPart];
+  gsap.killTweensOf(tracks);
+
+  if (!fade) {
+    tracks.forEach((track) => {
+      track.pause();
+      track.volume = 1;
+    });
+    return;
+  }
+
+  tracks.forEach((track) => {
+    if (!track.paused) {
+      gsap.to(track, {
+        volume: 0,
+        duration: 1.5,
+        onComplete: () => {
+          if (myToken !== transitionToken) return;
+          track.pause();
+          track.volume = 1;
+        }
+      });
+    } else {
+      track.volume = 1;
+    }
+  });
+}
+
 function applyStartTime(audioEl, startTime, token) {
   const seek = () => {
     if (token !== transitionToken) return;
@@ -220,6 +253,7 @@ function fadeToMusic(track) {
     usingFallbackSrcOnPrimary = false;
   }
 
+  gsap.killTweensOf(track);
   applyStartTime(track, startTime, myToken);
   track.volume = 0;
   track.play()
@@ -234,8 +268,20 @@ function fadeToMusic(track) {
       activeMusic = track;
       if (previousMusic !== track) {
         gsap.killTweensOf(previousMusic);
-        previousMusic.pause();
-        previousMusic.volume = 1;
+        if (!previousMusic.paused) {
+          gsap.to(previousMusic, {
+            volume: 0,
+            duration: 2,
+            onComplete: () => {
+              if (activeMusic !== previousMusic && transitionTarget !== previousMusic) {
+                previousMusic.pause();
+                previousMusic.volume = 1;
+              }
+            }
+          });
+        } else {
+          previousMusic.volume = 1;
+        }
       }
       gsap.killTweensOf(track);
       gsap.to(track, {
@@ -413,18 +459,33 @@ fetch("encrypt.json")
       target = max > 0 ? Math.min(Math.max(window.scrollY / max, 0), 1) : 0;
     });
 
+    const SCROLL_END_THRESHOLD = 0.998;
+    const SCROLL_RESUME_THRESHOLD = 0.99;
+
     gsap.ticker.add(() => {
       current += 0.08 * (target - current);
       tl.progress(current);
-      if (musicSequenceStarted && !musicPausedByFloatingButton) {
-        let desiredTrack = a;
-        if (bestPartProgress !== null && current >= bestPartProgress) {
-          desiredTrack = bestPart;
-        } else if (feelMyLoveProgress !== null && current >= feelMyLoveProgress) {
-          desiredTrack = feelMyLove;
+
+      if (target >= SCROLL_END_THRESHOLD && current >= SCROLL_END_THRESHOLD) {
+        if (!musicStoppedAtEnd) {
+          musicStoppedAtEnd = true;
+          stopMusic({ fade: true, resetTrack: true });
         }
-        fadeToMusic(desiredTrack);
+      } else {
+        if (current < SCROLL_RESUME_THRESHOLD) {
+          musicStoppedAtEnd = false;
+        }
+        if (musicSequenceStarted && !musicPausedByFloatingButton && !musicStoppedAtEnd) {
+          let desiredTrack = a;
+          if (bestPartProgress !== null && current >= bestPartProgress) {
+            desiredTrack = bestPart;
+          } else if (feelMyLoveProgress !== null && current >= feelMyLoveProgress) {
+            desiredTrack = feelMyLove;
+          }
+          fadeToMusic(desiredTrack);
+        }
       }
+
       indicator.textContent = `SCROLL: ${Math.round(current * 100)}%`;
     });
   });
